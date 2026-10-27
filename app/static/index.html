@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SellerChat AI — Demo</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #111; color: #eee; }
+  h1 { font-size: 18px; padding: 12px 16px; margin: 0; border-bottom: 1px solid #333; }
+  .wrap { display: flex; gap: 0; height: calc(100vh - 49px); }
+  .panel { flex: 1; display: flex; flex-direction: column; padding: 12px; overflow: hidden; }
+  .panel + .panel { border-left: 1px solid #333; }
+  .panel h2 { font-size: 14px; margin: 0 0 8px; color: #9cf; }
+  #chat, #flags { flex: 1; overflow-y: auto; border: 1px solid #333; border-radius: 8px; padding: 8px; background: #1a1a1a; }
+  .msg { margin: 6px 0; line-height: 1.4; }
+  .msg b { color: #9cf; }
+  .msg.agent b { color: #8f8; }
+  .flag { border-left: 3px solid #f80; padding: 4px 8px; margin: 6px 0; background: #2a1e10; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  input { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #444; background: #222; color: #eee; }
+  button { padding: 8px 14px; border-radius: 8px; border: 0; background: #2a7; color: #fff; cursor: pointer; }
+  .hint { font-size: 12px; color: #999; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>SellerChat AI — demo toko (buyer chat + seller console)</h1>
+<div class="wrap">
+  <div class="panel">
+    <h2>Panel Pembeli</h2>
+    <div id="chat"></div>
+    <div class="row">
+      <input id="input" placeholder="Tulis pesan… (coba: kak, pesanan ORD-1001 udah dikirim belum?)">
+      <button onclick="send()">Kirim</button>
+    </div>
+    <div class="hint">Contoh: "kaos hitam masih ada stoknya kak?" / "saya mau refund pesanan ORD-1002"</div>
+  </div>
+  <div class="panel">
+    <h2>Console Seller (antrean eskalasi)</h2>
+    <div id="flags"><i>Belum ada eskalasi.</i></div>
+    <div class="row"><button onclick="loadFlags()">Refresh eskalasi</button></div>
+  </div>
+</div>
+<script>
+const sessionId = "demo";
+const chatEl = document.getElementById("chat");
+const flagsEl = document.getElementById("flags");
+function addMsg(who, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + (who === "Agen" ? "agent" : "");
+  d.innerHTML = "<b>" + who + ":</b> " + text.replace(/</g, "&lt;");
+  chatEl.appendChild(d);
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+async function send() {
+  const inp = document.getElementById("input");
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = "";
+  addMsg("Kamu", text);
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({message: text, session_id: sessionId}),
+  });
+  const data = await res.json();
+  if (data.error) { addMsg("Sistem", data.error); return; }
+  addMsg("Agen", data.reply);
+  if (data.flags && data.flags.length) loadFlags();
+}
+async function loadFlags() {
+  const res = await fetch("/api/console/flags");
+  const data = await res.json();
+  if (!data.flags.length) { flagsEl.innerHTML = "<i>Belum ada eskalasi.</i>"; return; }
+  flagsEl.innerHTML = data.flags.map(f =>
+    '<div class="flag"><b>' + f.time + '</b><br>Alasan: ' + f.reason +
+    '<br>Pesan terakhir: ' + (f.last_buyer_message || "") + '</div>').join("");
+}
+document.getElementById("input").addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+</script>
+</body>
+</html>
