@@ -10,6 +10,7 @@ Rules (from docs/DESIGN.md):
   encrypted redacted_thinking blocks (they are opaque to us).
 """
 import datetime
+import uuid
 
 from . import store
 from .meta_client import MetaClient, MODEL_WONDER
@@ -63,7 +64,38 @@ TOOLS = [
 ]
 
 # In-memory escalation queue (demo scope; the seller console reads this).
+# A flag is pending until the seller decides it in the console.
 FLAGS = []
+
+
+def add_flag(reason, last_buyer_message=""):
+    flag = {
+        "id": uuid.uuid4().hex[:12],
+        "time": datetime.datetime.now().isoformat(timespec="seconds"),
+        "reason": reason,
+        "last_buyer_message": last_buyer_message,
+        "status": "pending",
+    }
+    FLAGS.append(flag)
+    return flag
+
+
+def get_flag(flag_id):
+    for flag in FLAGS:
+        if flag["id"] == flag_id:
+            return flag
+    return None
+
+
+def decide_flag(flag_id, status):
+    """Seller decision on a flag: 'approved' or 'rejected'. None if unknown."""
+    if status not in ("approved", "rejected"):
+        raise ValueError("status harus approved atau rejected")
+    flag = get_flag(flag_id)
+    if flag is None:
+        return None
+    flag["status"] = status
+    return flag
 
 
 def execute_tool(name, tool_input, context):
@@ -90,12 +122,10 @@ def execute_tool(name, tool_input, context):
                order["courier"], order["tracking"])
         )
     if name == "flag_for_human":
-        flag = {
-            "time": datetime.datetime.now().isoformat(timespec="seconds"),
-            "reason": tool_input.get("reason", ""),
-            "last_buyer_message": context.get("last_buyer_message", ""),
-        }
-        FLAGS.append(flag)
+        flag = add_flag(
+            tool_input.get("reason", ""),
+            context.get("last_buyer_message", ""),
+        )
         return "Flag eskalasi tercatat, seller akan follow up."
     return "Tool tidak dikenal: %s" % name
 

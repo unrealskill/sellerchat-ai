@@ -20,6 +20,11 @@
   input { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #444; background: #222; color: #eee; }
   button { padding: 8px 14px; border-radius: 8px; border: 0; background: #2a7; color: #fff; cursor: pointer; }
   .hint { font-size: 12px; color: #999; margin-top: 8px; }
+  .box { border: 1px solid #333; border-radius: 8px; padding: 8px; margin-top: 8px; background: #1a1a1a; }
+  .box h3 { font-size: 13px; margin: 0 0 6px; color: #9cf; }
+  .result { font-size: 13px; margin-top: 6px; line-height: 1.4; white-space: pre-wrap; }
+  .flag button { padding: 4px 10px; margin: 6px 6px 0 0; }
+  .flag button.no { background: #833; }
 </style>
 </head>
 <body>
@@ -33,6 +38,23 @@
       <button onclick="send()">Kirim</button>
     </div>
     <div class="hint">Contoh: "kaos hitam masih ada stoknya kak?" / "saya mau refund pesanan ORD-1002"</div>
+    <div class="box">
+      <h3>Verifikasi struk transfer</h3>
+      <div class="row">
+        <input id="receipt-order" placeholder="Nomor order, mis. ORD-1001" value="ORD-1001">
+        <input id="receipt-file" type="file" accept="image/png,image/jpeg,image/webp">
+        <button onclick="uploadReceipt()">Cek struk</button>
+      </div>
+      <div class="result" id="receipt-result"></div>
+    </div>
+    <div class="box">
+      <h3>Voice note pembeli</h3>
+      <div class="row">
+        <input id="voice-file" type="file" accept="audio/*">
+        <button onclick="uploadVoice()">Transkrip &amp; jawab</button>
+      </div>
+      <div class="result" id="voice-result"></div>
+    </div>
   </div>
   <div class="panel">
     <h2>Console Seller (antrean eskalasi)</h2>
@@ -72,8 +94,47 @@ async function loadFlags() {
   const data = await res.json();
   if (!data.flags.length) { flagsEl.innerHTML = "<i>Belum ada eskalasi.</i>"; return; }
   flagsEl.innerHTML = data.flags.map(f =>
-    '<div class="flag"><b>' + f.time + '</b><br>Alasan: ' + f.reason +
-    '<br>Pesan terakhir: ' + (f.last_buyer_message || "") + '</div>').join("");
+    '<div class="flag"><b>' + f.time + '</b> [' + (f.status || "pending") + ']' +
+    '<br>Alasan: ' + f.reason +
+    '<br>Pesan terakhir: ' + (f.last_buyer_message || "") +
+    '<br><button onclick="decideFlag(\'' + f.id + '\', \'approve\')">Setuju</button>' +
+    '<button class="no" onclick="decideFlag(\'' + f.id + '\', \'reject\')">Tolak</button></div>').join("");
+}
+async function decideFlag(id, action) {
+  await fetch("/api/console/flags/" + id + "/" + action, {method: "POST"});
+  loadFlags();
+}
+async function uploadReceipt() {
+  const orderId = document.getElementById("receipt-order").value.trim();
+  const file = document.getElementById("receipt-file").files[0];
+  const out = document.getElementById("receipt-result");
+  if (!orderId || !file) { out.textContent = "Isi nomor order dan pilih gambar struk dulu."; return; }
+  out.textContent = "Memeriksa struk…";
+  const fd = new FormData();
+  fd.append("order_id", orderId);
+  fd.append("image", file);
+  const res = await fetch("/api/receipt", {method: "POST", body: fd});
+  const data = await res.json();
+  if (data.error) { out.textContent = "Gagal: " + data.error; return; }
+  out.textContent = (data.match ? "COCOK ✓\n" : "TIDAK COCOK — dilempar ke seller\n") + data.message +
+    "\nNominal struk: " + data.extracted.nominal + " | Total order: " + data.expected_total;
+  if (!data.match) loadFlags();
+}
+async function uploadVoice() {
+  const file = document.getElementById("voice-file").files[0];
+  const out = document.getElementById("voice-result");
+  if (!file) { out.textContent = "Pilih file voice note dulu."; return; }
+  out.textContent = "Mentranskrip…";
+  const fd = new FormData();
+  fd.append("audio", file);
+  fd.append("session_id", sessionId);
+  const res = await fetch("/api/voice-chat", {method: "POST", body: fd});
+  const data = await res.json();
+  if (data.error) { out.textContent = "Gagal: " + data.error; return; }
+  out.textContent = "Transkrip: " + data.transcript + "\nJawaban agen: " + data.reply;
+  addMsg("Kamu (voice)", data.transcript);
+  addMsg("Agen", data.reply);
+  if (data.flags && data.flags.length) loadFlags();
 }
 document.getElementById("input").addEventListener("keydown", e => { if (e.key === "Enter") send(); });
 </script>

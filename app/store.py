@@ -86,3 +86,25 @@ def get_order(order_id):
     d = dict(row)
     d["items"] = json.loads(d["items"])
     return d
+
+
+def order_total(order_id):
+    """Order + total rupiah (sum of product price x qty). None if unknown."""
+    order = get_order(order_id)
+    if order is None:
+        return None
+    init_db()
+    conn = _connect()
+    total = 0
+    lines = []
+    for name, qty in order["items"]:
+        row = conn.execute(
+            "SELECT price FROM products WHERE name = ?", (name,)
+        ).fetchone()
+        price = row[0] if row else 0
+        total += price * qty
+        lines.append({"name": name, "qty": qty, "price": price})
+    conn.close()
+    order["lines"] = lines
+    order["total"] = total
+    return order
